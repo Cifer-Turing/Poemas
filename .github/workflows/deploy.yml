@@ -1,0 +1,74 @@
+name: Deploy Poemas to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build site
+        run: |
+          python3 - <<'EOF'
+          import json
+          import shutil
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          src_dir = Path("poemas")
+          site_dir = Path("_site")
+          out_poemas = site_dir / "poemas"
+          out_poemas.mkdir(parents=True, exist_ok=True)
+
+          poemas = []
+          if src_dir.exists():
+              for md_file in sorted(src_dir.glob("*.md"), key=lambda p: p.name):
+                  if md_file.is_file() and md_file.read_text(encoding="utf-8").strip():
+                      shutil.copy2(md_file, out_poemas / md_file.name)
+                      poemas.append({
+                          "id": md_file.stem,
+                          "archivo": f"poemas/{md_file.name}",
+                      })
+
+          manifest = {
+              "actualizado": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "poemas": poemas,
+          }
+          (site_dir / "manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          (site_dir / "index.html").write_text(
+              "<!doctype html><meta charset=\"utf-8\"><title>Poemas</title>\n",
+              encoding="utf-8",
+          )
+          EOF
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
